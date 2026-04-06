@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Music Sheet Animation</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #000; overflow: hidden; }
+    canvas { display: block; }
+    #controls {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 12px;
+      z-index: 10;
+    }
+    button {
+      background: rgba(255,255,255,0.1);
+      border: 1px solid rgba(255,255,255,0.3);
+      color: #fff;
+      padding: 10px 24px;
+      border-radius: 24px;
+      cursor: pointer;
+      font-size: 14px;
+      backdrop-filter: blur(8px);
+      transition: background 0.2s;
+    }
+    button:hover { background: rgba(255,255,255,0.2); }
+    #tempo-label {
+      color: rgba(255,255,255,0.5);
+      font-size: 12px;
+      position: fixed;
+      bottom: 64px;
+      left: 50%;
+      transform: translateX(-50%);
+      letter-spacing: 1px;
+    }
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="tempo-label">♩ = 80 BPM</div>
+<div id="controls">
+  <button id="btnPlay">▶ Play</button>
+  <button id="btnSlow">Slow</button>
+  <button id="btnFast">Fast</button>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let W = window.innerWidth, H = window.innerHeight;
+canvas.width = W; canvas.height = H;
+
+window.addEventListener('resize', () => {
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = W; canvas.height = H;
+  buildStars();
+});
+
+// ── CONFIG ──────────────────────────────────────────────────────────────────
+const VP = { x: W * 0.5, y: H * 0.18 };   // vanishing point
+const HORIZON = H * 0.18;
+const FLOOR_Y  = H * 1.05;
+const STAFF_COUNT = 3;
+const LINE_COUNT  = 5;
+const STAFF_SPACING_3D = 0.38;             // fraction of screen width at near
+const LINE_GAP_3D      = 0.055;
+let   SPEED = 1.0;
+let   playing = false;
+
+// BPM controls
+document.getElementById('btnPlay').onclick = () => {
+  playing = !playing;
+  document.getElementById('btnPlay').textContent = playing ? '⏸ Pause' : '▶ Play';
+};
+document.getElementById('btnSlow').onclick = () => { SPEED = Math.max(0.3, SPEED - 0.2); };
+document.getElementById('btnFast').onclick = () => { SPEED = Math.min(3.0, SPEED + 0.2); };
+
+// ── STARS ───────────────────────────────────────────────────────────────────
+let stars = [];
+function buildStars() {
+  stars = Array.from({ length: 160 }, () => ({
+    x: Math.random() * W,
+    y: Math.random() * HORIZON * 0.9,
+    r: Math.random() * 1.4 + 0.2,
+    a: Math.random() * 0.8 + 0.2,
+  }));
+}
+buildStars();
+
+function drawStars() {
+  stars.forEach(s => {
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255,255,255,${s.a})`;
+    ctx.fill();
+  });
+}
+
+// ── 3-D PROJECTION ──────────────────────────────────────────────────────────
+// t in [0,1]: 0=horizon, 1=foreground
+function project(xFrac, t) {
+  const y = HORIZON + (FLOOR_Y - HORIZON) * t;
+  const scale = t;
+  const x = VP.x + (xFrac - 0.5) * W * scale;
+  return { x, y, scale };
+}
+
+// ── STAFF LINE GEOMETRY ──────────────────────────────────────────────────────
+// staves are centered at xFrac offsets, evenly spread
+const STAFF_CENTERS = [-STAFF_SPACING_3D, 0, STAFF_SPACING_3D];
+
+function staffLineXFrac(staffIdx, lineIdx) {
+  // lineIdx: -2..2 relative to staff center
+  return STAFF_CENTERS[staffIdx] + lineIdx * LINE_GAP_3D + 0.5;
+}
+
+function drawStaffLines() {
+  const STEPS = 60;
+  for (let s = 0; s < STAFF_COUNT; s++) {
+    for (let l = -2; l <= 2; l++) {
+      ctx.beginPath();
+      let first = true;
+      for (let i = 0; i <= STEPS; i++) {
+        const t = i / STEPS;
+        const xf = staffLineXFrac(s, l);
+        const pt = project(xf, t);
+        if (first) { ctx.moveTo(pt.x, pt.y); first = false; }
+        else ctx.lineTo(pt.x, pt.y);
+      }
+      ctx.strokeStyle = 'rgba(180,180,180,0.45)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    // bar lines (vertical cross-bars) at regular t intervals
+    for (let bar = 1; bar <= 8; bar++) {
+      const t = bar / 9;
+      const left  = project(staffLineXFrac(s, -2), t);
+      const right = project(staffLineXFrac(s,  2), t);
+      ctx.beginPath();
+      ctx.moveTo(left.x,  left.y);
+      ctx.lineTo(right.x, right.y);
+      ctx.strokeStyle = 'rgba(160,140,100,0.55)';
+      ctx.lineWidth = Math.max(0.5, left.scale * 3);
+      ctx.stroke();
+      // draw a small rectangular highlight like the image
+      ctx.fillStyle = 'rgba(180,140,60,0.18)';
+      const bw = (right.x - left.x);
+      const bh = (right.y - left.y) + 3;
+      ctx.fillRect(left.x, left.y - 1, bw, bh + 2);
+    }
+  }
+}
+
+// ── NOTES ───────────────────────────────────────────────────────────────────
+// Each note: { staffIdx, lineOff (-2..2 + 0.5 for between lines), barT (0-1), phase }
+// We generate a sequence and scroll them by advancing "scroll" 0→1 in a loop.
+
+const MELODY = [
+  // Simplified "Sound of Silence" melodic contour on staff 0
+  // [staffIdx, lineOff, barT]
+  [1,  0,    0.05], [1,  0,    0.18], [1,  1,    0.25], [1,  0,    0.32],
+  [1, -1,    0.40], [1, -2,    0.50], [1, -1,    0.58], [1,  0,    0.65],
+  [1,  1,    0.72], [1,  2,    0.80], [1,  1,    0.88], [1,  0,    0.94],
+
+  [0,  0,    0.10], [0, -1,    0.28], [0,  0.5,  0.45], [0, -0.5,  0.62],
+  [0,  1,    0.78], [0, -1.5,  0.92],
+
+  [2, -0.5,  0.08], [2,  0.5,  0.22], [2,  1.5,  0.38], [2,  0,    0.52],
+  [2, -1,    0.68], [2,  1,    0.84],
+];
+
+// Duplicate melody across "pages" so it loops seamlessly
+const PAGE_COUNT = 6;
+let notes = [];
+for (let page = 0; page < PAGE_COUNT; page++) {
+  MELODY.forEach(([s, l, bt]) => {
+    notes.push({ staffIdx: s, lineOff: l, t: page + bt });
+  });
+}
+
+// scroll advances over time; each integer = one "page"
+let scroll = 0;
+
+// Play zone: notes at t in [scroll, scroll+1] are visible
+// A note is "playing" when its t ≈ scroll + 0.05 (near bottom of view)
+const PLAY_T_FRAC = 0.05; // fraction within visible window that means "now"
+
+function drawNotes() {
+  const visStart = scroll;
+  const visEnd   = scroll + 1.0;
+  const playT    = visStart + PLAY_T_FRAC;
+
+  // sort back-to-front so distant notes are drawn first
+  const visible = notes
+    .filter(n => n.t >= visStart && n.t <= visEnd)
+    .sort((a, b) => a.t - b.t);
+
+  visible.forEach(n => {
+    const frac = (n.t - visStart);  // 0=near, 1=far → invert for projection t
+    const projT = 1.0 - frac;       // t=1 near, t=0 far
+
+    if (projT < 0.01) return;
+
+    const xf = staffLineXFrac(n.staffIdx, n.lineOff);
+    const { x, y, scale } = project(xf, projT);
+
+    const dist = Math.abs(n.t - playT);
+    const isPlaying = dist < 0.04;
+    const isNearPlay = dist < 0.15;
+
+    const rx = scale * W * 0.018;
+    const ry = rx * 0.55;
+
+    if (isPlaying) {
+      // Purple/pink glow — currently playing
+      ctx.shadowColor   = '#cc55ff';
+      ctx.shadowBlur    = 28 * scale + 8;
+      ctx.fillStyle     = '#e08aff';
+      ctx.strokeStyle   = '#ffffff';
+      ctx.lineWidth     = 1.5;
+    } else if (isNearPlay) {
+      // Soft lavender — about to play
+      ctx.shadowColor = '#9944cc';
+      ctx.shadowBlur  = 14 * scale;
+      ctx.fillStyle   = '#c877ff';
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+      ctx.lineWidth   = 0.8;
+    } else {
+      // Warm golden glow — upcoming notes
+      ctx.shadowColor = '#ffaa22';
+      ctx.shadowBlur  = 16 * scale + 4;
+      ctx.fillStyle   = `rgba(255,210,120,${0.6 + 0.4 * projT})`;
+      ctx.strokeStyle = 'rgba(255,230,160,0.4)';
+      ctx.lineWidth   = 0.5;
+    }
+
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // stem
+    if (!isPlaying) {
+      ctx.shadowBlur = 0;
+      ctx.beginPath();
+      ctx.moveTo(x + rx * 0.85, y);
+      ctx.lineTo(x + rx * 0.85, y - ry * 5);
+      ctx.strokeStyle = isNearPlay ? 'rgba(200,120,255,0.6)' : 'rgba(255,200,100,0.5)';
+      ctx.lineWidth = Math.max(0.5, scale * 1.5);
+      ctx.stroke();
+    }
+
+    ctx.shadowBlur = 0;
+  });
+}
+
+// Trailing arc for "playing note" effect (the curved connector in the image)
+function drawPlayTrail() {
+  const playT = scroll + PLAY_T_FRAC;
+  const recent = notes
+    .filter(n => n.t >= playT - 0.06 && n.t <= playT + 0.01)
+    .sort((a, b) => a.t - b.t);
+
+  if (recent.length < 2) return;
+
+  ctx.beginPath();
+  let first = true;
+  recent.forEach(n => {
+    const frac = (n.t - scroll);
+    const projT = 1.0 - frac;
+    const { x, y } = project(staffLineXFrac(n.staffIdx, n.lineOff), projT);
+    if (first) { ctx.moveTo(x, y); first = false; }
+    else ctx.lineTo(x, y);
+  });
+
+  const grad = ctx.createLinearGradient(0, 0, W, H);
+  grad.addColorStop(0, 'rgba(180,80,255,0)');
+  grad.addColorStop(1, 'rgba(220,130,255,0.9)');
+  ctx.strokeStyle = grad;
+  ctx.lineWidth = 4;
+  ctx.shadowColor = '#cc44ff';
+  ctx.shadowBlur = 18;
+  ctx.lineJoin = 'round';
+  ctx.lineCap  = 'round';
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+}
+
+// ── BACKGROUND GRADIENT ──────────────────────────────────────────────────────
+function drawBackground() {
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0,   '#010613');
+  grad.addColorStop(0.15,'#0b0e22');
+  grad.addColorStop(0.4, '#111418');
+  grad.addColorStop(1,   '#1a1c20');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+}
+
+// Atmospheric light beam
+function drawBeam() {
+  const grad = ctx.createRadialGradient(W * 0.7, 0, 0, W * 0.7, 0, H * 1.2);
+  grad.addColorStop(0,   'rgba(200,220,255,0.07)');
+  grad.addColorStop(0.5, 'rgba(180,200,255,0.03)');
+  grad.addColorStop(1,   'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+}
+
+// ── MAIN LOOP ────────────────────────────────────────────────────────────────
+let last = 0;
+function frame(ts) {
+  const dt = Math.min((ts - last) / 1000, 0.05);
+  last = ts;
+
+  if (playing) {
+    scroll += dt * SPEED * 0.22;
+    // keep scroll looping across pages
+    if (scroll > PAGE_COUNT - 1) scroll = 0;
+  }
+
+  // recompute VP in case of resize
+  VP.x = W * 0.5;
+  VP.y = H * 0.18;
+
+  drawBackground();
+  drawBeam();
+  drawStars();
+  drawStaffLines();
+  drawNotes();
+  drawPlayTrail();
+
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(ts => { last = ts; requestAnimationFrame(frame); });
+</script>
+</body>
+</html>
