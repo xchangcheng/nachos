@@ -1,0 +1,20 @@
+{
+  "name": "basic-ecommerce",
+  "version": "1.0.0",
+  "description": "A basic ecommerce site with authentic core functions: catalog, cart, auth, checkout, and orders.",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "express-session": "^1.18.0"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nacho Shop — Basic Ecommerce</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand" data-nav="catalog">🛒 Nacho Shop</div>
+    <div class="search">
+      <input id="search" type="search" placeholder="Search products…" />
+    </div>
+    <nav class="nav">
+      <button data-nav="catalog" class="link">Shop</button>
+      <button data-nav="orders" class="link" id="ordersLink" hidden>Orders</button>
+      <button class="cart-btn" data-nav="cart">
+        Cart <span id="cartCount" class="badge">0</span>
+      </button>
+      <span id="userArea" class="user-area">
+        <button class="link" data-nav="auth" id="loginBtn">Log in</button>
+      </span>
+    </nav>
+  </header>
+
+  <main id="app"></main>
+
+  <footer class="footer">
+    <p>Nacho Shop — a demo ecommerce site. No real payments are processed.</p>
+  </footer>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>
